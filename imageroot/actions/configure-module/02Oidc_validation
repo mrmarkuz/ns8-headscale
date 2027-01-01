@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 Nethesis S.r.l.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import http.client
+import json
+import os
+import sys
+import urllib.request
+
+import agent
+
+agent.set_weight(os.path.basename(__file__), 0) # Validation step, no task progress at all
+
+def validation_failed(issuer, error):
+    agent.set_status('validation-failed')
+    json.dump([{'field':'issuer','parameter':'issuer','value':issuer,'error':error}], fp=sys.stdout)
+    sys.exit(2)
+
+data = json.load(sys.stdin)
+issuer = data.get("issuer", "")
+
+# headscale does not start if the issuer is wrong. Check only a new value: a
+# provider that is temporarily down must not block other changes, nor the
+# restore and clone of a module.
+if not issuer or issuer == os.environ.get("ISSUER", ""):
+    sys.exit(0)
+
+if not issuer.startswith(("https://", "http://")):
+    validation_failed(issuer, 'oidc_issuer_unreachable')
+
+try:
+    request = urllib.request.Request(
+        issuer.removesuffix("/") + "/.well-known/openid-configuration",
+        headers={"User-Agent": "ns8-headscale"},
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        discovered_issuer = json.load(response)["issuer"]
+except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as ex:
+    print(agent.SD_ERR + f"OIDC discovery failed for {issuer}: {ex!r}", file=sys.stderr)
+    validation_failed(issuer, 'oidc_issuer_unreachable')
+
+# The comparison must be exact, including a trailing slash, as in headscale
+if discovered_issuer != issuer:
+    print(agent.SD_ERR + f"OIDC issuer mismatch: configured {issuer}, provider returned {discovered_issuer}", file=sys.stderr)
+    validation_failed(issuer, 'oidc_issuer_mismatch')

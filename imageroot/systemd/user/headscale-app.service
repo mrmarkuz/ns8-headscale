@@ -14,6 +14,9 @@ EnvironmentFile=%E/state/environment
 EnvironmentFile=-%E/state/smarthost.env
 WorkingDirectory=%E/state
 Restart=always
+# headscale exits if the OIDC provider is not reachable at startup (e.g. it is
+# still booting on the same node): keep retrying until it is available.
+RestartSec=10
 TimeoutStopSec=70
 ExecStartPre=/bin/rm -f %t/headscale-app.pid %t/headscale-app.ctr-id
 ExecStartPre=-runagent discover-smarthost
